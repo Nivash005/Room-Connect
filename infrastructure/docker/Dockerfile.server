@@ -1,0 +1,32 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+COPY package.json tsconfig.base.json ./
+COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/validation/package.json packages/validation/
+COPY apps/server/package.json apps/server/
+
+RUN npm install --workspace=@connectroom/shared-types --workspace=@connectroom/validation --workspace=@connectroom/server
+
+COPY packages/shared-types packages/shared-types
+COPY packages/validation packages/validation
+COPY apps/server apps/server
+
+RUN npm run build --workspace=@connectroom/shared-types \
+ && npm run build --workspace=@connectroom/validation \
+ && npm run build --workspace=@connectroom/server
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/shared-types ./packages/shared-types
+COPY --from=builder /app/packages/validation ./packages/validation
+COPY --from=builder /app/apps/server/package.json ./apps/server/
+COPY --from=builder /app/apps/server/dist ./apps/server/dist
+COPY --from=builder /app/apps/server/src/database/migrations ./apps/server/dist/database/migrations
+
+EXPOSE 4000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD wget -qO- http://localhost:4000/health || exit 1
+CMD ["node", "apps/server/dist/index.js"]

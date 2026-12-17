@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: connectroom-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: connectroom
+      POSTGRES_PASSWORD: connectroom_dev
+      POSTGRES_DB: connectroom
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U connectroom -d connectroom']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: connectroom-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: chrislusf/seaweedfs:latest
+    container_name: connectroom-s3
+    restart: unless-stopped
+    command: 'server -s3 -s3.port=9000 -dir=/data'
+    ports:
+      - '9000:9000'
+    volumes:
+      - miniodata:/data
+
+  server:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.server
+    container_name: connectroom-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://connectroom:connectroom_dev@postgres:5432/connectroom
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+    ports:
+      - '4000:4000'
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+    container_name: connectroom-web
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - '5173:80'
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
